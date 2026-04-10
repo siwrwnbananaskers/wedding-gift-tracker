@@ -1,0 +1,816 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="description" content="Aplikasi pencatat amplop pernikahan dengan AI OCR dan analitik real-time." />
+  <title>Wedding Gift Tracker 💍</title>
+
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Inter', 'sans-serif'] },
+          colors: {
+            brand: {
+              50 : '#eef2ff',
+              100: '#e0e7ff',
+              200: '#c7d2fe',
+              400: '#818cf8',
+              500: '#6366f1',
+              600: '#4f46e5',
+              700: '#4338ca',
+              800: '#3730a3',
+              900: '#312e81',
+            }
+          }
+        }
+      }
+    };
+  </script>
+
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+
+  <style>
+    /* ── Base ── */
+    *, *::before, *::after { box-sizing: border-box; }
+    body {
+      font-family: 'Inter', sans-serif;
+      background: #0f172a;
+      color: #e2e8f0;
+      min-height: 100svh;
+      overscroll-behavior: none;
+    }
+
+    /* ── Scrollbar ── */
+    ::-webkit-scrollbar { width: 4px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #4f46e5; border-radius: 99px; }
+
+    /* ── Glass card ── */
+    .glass {
+      background: rgba(30, 41, 59, 0.7);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(99, 102, 241, 0.18);
+    }
+
+    /* ── Tab panels ── */
+    .tab-panel { display: none; animation: fadeSlide 0.3s ease; }
+    .tab-panel.active { display: block; }
+    @keyframes fadeSlide {
+      from { opacity: 0; transform: translateY(8px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    /* ── Camera ── */
+    #cameraFeed {
+      width: 100%;
+      aspect-ratio: 4/3;
+      object-fit: cover;
+      border-radius: 16px;
+      background: #0f172a;
+      transform: scaleX(-1);
+    }
+    #cameraFeed.environment { transform: scaleX(1); }
+
+    /* ── AI Pulse ── */
+    .ai-pulse { animation: pulse 1.4s ease-in-out infinite; }
+    @keyframes pulse {
+      0%, 100% { opacity: 1; box-shadow: 0 0 0 0 rgba(99,102,241,0.6); }
+      50%       { opacity: .8; box-shadow: 0 0 0 10px rgba(99,102,241,0); }
+    }
+
+    /* ── Gradient text ── */
+    .gradient-text {
+      background: linear-gradient(135deg, #818cf8 0%, #e879f9 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+
+    /* ── Metric card glow ── */
+    .metric-card { position: relative; overflow: hidden; }
+    .metric-card::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(circle at top left, rgba(99,102,241,0.15) 0%, transparent 70%);
+      pointer-events: none;
+    }
+
+    /* ── Loading overlay ── */
+    #loadingOverlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.85);
+      backdrop-filter: blur(6px);
+      z-index: 100;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 20px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity .25s;
+    }
+    #loadingOverlay.visible { opacity: 1; pointer-events: all; }
+
+    .spinner {
+      width: 52px; height: 52px;
+      border: 4px solid rgba(99,102,241,0.2);
+      border-top-color: #6366f1;
+      border-radius: 50%;
+      animation: spin .9s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ── Toast ── */
+    #toast {
+      position: fixed;
+      bottom: 88px;
+      left: 50%;
+      transform: translateX(-50%) translateY(20px);
+      background: #22c55e;
+      color: #fff;
+      padding: 12px 24px;
+      border-radius: 99px;
+      font-weight: 600;
+      font-size: 14px;
+      opacity: 0;
+      transition: all .3s;
+      z-index: 200;
+      white-space: nowrap;
+      pointer-events: none;
+    }
+    #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+    #toast.error { background: #ef4444; }
+
+    /* ── Shortcut buttons ── */
+    .shortcut-btn {
+      transition: all .2s;
+      border: 1px solid rgba(99,102,241,0.4);
+    }
+    .shortcut-btn:hover, .shortcut-btn.selected {
+      background: #4f46e5;
+      border-color: #4f46e5;
+      box-shadow: 0 0 16px rgba(99,102,241,0.45);
+      transform: scale(1.04);
+    }
+
+    /* ── Bottom nav ── */
+    #bottomNav {
+      position: fixed;
+      bottom: 0; left: 0; right: 0;
+      background: rgba(15, 23, 42, 0.95);
+      backdrop-filter: blur(12px);
+      border-top: 1px solid rgba(99,102,241,0.2);
+      z-index: 50;
+      padding-bottom: env(safe-area-inset-bottom, 0);
+    }
+
+    .nav-btn { transition: all .2s; }
+    .nav-btn.active .nav-icon { color: #818cf8; }
+    .nav-btn.active .nav-label { color: #818cf8; font-weight: 600; }
+    .nav-btn .nav-icon, .nav-btn .nav-label { color: #64748b; }
+    .nav-btn:hover .nav-icon, .nav-btn:hover .nav-label { color: #94a3b8; }
+
+    /* ── Table ── */
+    table { border-collapse: collapse; width: 100%; }
+    th { color: #94a3b8; font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; font-weight: 600; }
+    td { font-size: 13px; }
+
+    /* ── Photo button ── */
+    #captureBtn {
+      width: 68px; height: 68px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #6366f1, #8b5cf6);
+      box-shadow: 0 0 0 4px rgba(99,102,241,0.3), 0 4px 24px rgba(99,102,241,0.4);
+      transition: all .2s;
+    }
+    #captureBtn:hover { transform: scale(1.08); box-shadow: 0 0 0 6px rgba(99,102,241,0.3), 0 8px 32px rgba(99,102,241,0.5); }
+    #captureBtn:active { transform: scale(0.95); }
+
+    /* ── Input focus ring ── */
+    input:focus {
+      outline: none;
+      box-shadow: 0 0 0 3px rgba(99,102,241,0.35);
+    }
+
+    /* ── Save button ── */
+    #saveBtn {
+      background: linear-gradient(135deg, #4f46e5, #7c3aed);
+      transition: all .25s;
+    }
+    #saveBtn:hover { filter: brightness(1.12); transform: translateY(-1px); box-shadow: 0 8px 24px rgba(99,102,241,0.4); }
+    #saveBtn:active { transform: translateY(0); filter: brightness(0.95); }
+
+    /* ── Export button ── */
+    #exportBtn {
+      background: linear-gradient(135deg, #059669, #0d9488);
+      transition: all .25s;
+    }
+    #exportBtn:hover { filter: brightness(1.12); transform: translateY(-1px); box-shadow: 0 8px 24px rgba(5,150,105,0.35); }
+    #exportBtn:active { transform: translateY(0); }
+
+    /* ── Chart containers ── */
+    .chart-container { position: relative; }
+  </style>
+</head>
+<body class="pb-20">
+
+<!-- ══════════════════════ HEADER ══════════════════════ -->
+<header class="sticky top-0 z-40 glass">
+  <div class="max-w-lg mx-auto px-4 py-3 flex items-center gap-3">
+    <div class="w-9 h-9 rounded-xl flex items-center justify-center"
+         style="background:linear-gradient(135deg,#4f46e5,#7c3aed);">
+      <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5 text-white" viewBox="0 0 24 24" fill="currentColor">
+        <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 14H9V8h2v8zm4 0h-2V8h2v8z"/>
+      </svg>
+    </div>
+    <div>
+      <h1 class="text-sm font-700 leading-none gradient-text font-extrabold">Wedding Gift Tracker</h1>
+      <p class="text-xs text-slate-500 mt-0.5">AI-Powered Envelope Scanner</p>
+    </div>
+    <div class="ml-auto">
+      <span id="headerBadge"
+            class="text-xs font-semibold px-2.5 py-1 rounded-full"
+            style="background:rgba(99,102,241,0.2);color:#818cf8;">
+        Live ●
+      </span>
+    </div>
+  </div>
+</header>
+
+<!-- ══════════════════════ LOADING OVERLAY ══════════════════════ -->
+<div id="loadingOverlay">
+  <div class="spinner"></div>
+  <p class="text-slate-300 font-medium text-sm">AI sedang memindai gambar…</p>
+  <p class="text-slate-500 text-xs">Mohon tunggu sebentar</p>
+</div>
+
+<!-- ══════════════════════ TOAST ══════════════════════ -->
+<div id="toast">✓ Berhasil!</div>
+
+<!-- ══════════════════════ MAIN CONTENT ══════════════════════ -->
+<main class="max-w-lg mx-auto px-4 py-4">
+
+  <!-- ─────────── TAB 1: INPUT ─────────── -->
+  <section id="tab-input" class="tab-panel active">
+
+    <!-- Camera Card -->
+    <div class="glass rounded-2xl p-4 mb-4">
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="text-sm font-semibold text-slate-300">📷 Kamera Amplop</h2>
+        <button id="flipCameraBtn"
+                class="text-xs text-slate-400 hover:text-slate-200 transition flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-white/5">
+          <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"/>
+          </svg>
+          Flip
+        </button>
+      </div>
+
+      <!-- Video feed -->
+      <div class="relative rounded-2xl overflow-hidden bg-slate-900 mb-3">
+        <video id="cameraFeed" autoplay playsinline muted></video>
+        <div class="absolute top-2 left-2 w-6 h-6 border-l-2 border-t-2 border-brand-400 rounded-tl-lg opacity-70"></div>
+        <div class="absolute top-2 right-2 w-6 h-6 border-r-2 border-t-2 border-brand-400 rounded-tr-lg opacity-70"></div>
+        <div class="absolute bottom-2 left-2 w-6 h-6 border-l-2 border-b-2 border-brand-400 rounded-bl-lg opacity-70"></div>
+        <div class="absolute bottom-2 right-2 w-6 h-6 border-r-2 border-b-2 border-brand-400 rounded-br-lg opacity-70"></div>
+        <div id="cameraPlaceholder" class="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-slate-900">
+          <svg xmlns="http://www.w3.org/2000/svg" class="w-12 h-12 text-slate-700" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"/>
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z"/>
+          </svg>
+          <p class="text-slate-600 text-xs">Kamera belum aktif</p>
+        </div>
+      </div>
+
+      <!-- Capture row -->
+      <div class="flex items-center justify-center gap-5">
+        <button id="startCameraBtn"
+                class="text-sm font-medium px-4 py-2 rounded-xl text-brand-400 bg-brand-50/10 hover:bg-brand-500/20 transition">
+          Aktifkan
+        </button>
+        <button id="captureBtn" aria-label="Ambil Foto" title="Ambil Foto & Scan AI">
+          <svg xmlns="http://www.w3.org/2000/svg" class="w-8 h-8 text-white" viewBox="0 0 24 24" fill="currentColor">
+            <circle cx="12" cy="12" r="8"/>
+          </svg>
+        </button>
+        <button id="stopCameraBtn"
+                class="text-sm font-medium px-4 py-2 rounded-xl text-slate-400 bg-white/5 hover:bg-white/10 transition">
+          Stop
+        </button>
+      </div>
+
+      <canvas id="snapshotCanvas" class="hidden"></canvas>
+    </div>
+
+    <!-- AI Result Banner -->
+    <div id="aiResultBanner" class="hidden glass rounded-2xl px-4 py-3 mb-4 border border-brand-500/30 ai-pulse">
+      <div class="flex items-center gap-2">
+        <div class="w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0"
+             style="background:linear-gradient(135deg,#6366f1,#8b5cf6);">
+          <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 text-white" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M12 2a5 5 0 100 10A5 5 0 0012 2zm0 12c-5.33 0-8 2.67-8 4v2h16v-2c0-1.33-2.67-4-8-4z"/>
+          </svg>
+        </div>
+        <div>
+          <p class="text-xs text-brand-400 font-medium">AI Terdeteksi</p>
+          <p id="aiResultText" class="text-sm font-semibold text-slate-100">—</p>
+        </div>
+        <button id="applyAiResult" class="ml-auto text-xs font-semibold px-3 py-1.5 rounded-lg transition"
+                style="background:rgba(99,102,241,0.2);color:#818cf8;">
+          Terapkan
+        </button>
+      </div>
+    </div>
+
+    <!-- Form Card -->
+    <div class="glass rounded-2xl p-4 mb-4">
+      <h2 class="text-sm font-semibold text-slate-300 mb-3">✍️ Detail Amplop</h2>
+
+      <label class="block mb-1 text-xs text-slate-400 font-medium" for="inputNama">Nama Pengirim</label>
+      <input id="inputNama" type="text" placeholder="cth. Budi Santoso"
+             class="w-full rounded-xl px-4 py-3 text-sm bg-slate-800/60 border border-slate-700/60 text-slate-100 placeholder-slate-600 mb-4 transition" />
+
+      <label class="block mb-1 text-xs text-slate-400 font-medium" for="inputNominal">Nominal (Rp)</label>
+      <input id="inputNominal" type="number" placeholder="0" inputmode="numeric"
+             class="w-full rounded-xl px-4 py-3 text-sm bg-slate-800/60 border border-slate-700/60 text-slate-100 placeholder-slate-600 mb-3 transition" />
+
+      <!-- Shortcut buttons -->
+      <div class="flex gap-2 mb-4 flex-wrap">
+        <button class="shortcut-btn flex-1 min-w-[70px] py-2 rounded-xl text-sm font-semibold text-slate-300 bg-slate-800/50" data-value="20000">Rp 20k</button>
+        <button class="shortcut-btn flex-1 min-w-[70px] py-2 rounded-xl text-sm font-semibold text-slate-300 bg-slate-800/50" data-value="50000">Rp 50k</button>
+        <button class="shortcut-btn flex-1 min-w-[70px] py-2 rounded-xl text-sm font-semibold text-slate-300 bg-slate-800/50" data-value="100000">Rp 100k</button>
+        <button class="shortcut-btn flex-1 min-w-[70px] py-2 rounded-xl text-sm font-semibold text-slate-300 bg-slate-800/50" data-value="200000">Rp 200k</button>
+        <button class="shortcut-btn flex-1 min-w-[70px] py-2 rounded-xl text-sm font-semibold text-slate-300 bg-slate-800/50" data-value="500000">Rp 500k</button>
+      </div>
+
+      <button id="saveBtn" class="w-full py-3.5 rounded-xl text-white font-semibold text-sm">
+        <span id="saveBtnText">💾 Simpan Data</span>
+      </button>
+    </div>
+
+  </section>
+
+  <!-- ─────────── TAB 2: DASHBOARD ─────────── -->
+  <section id="tab-dashboard" class="tab-panel">
+
+    <!-- Metric Cards -->
+    <div class="grid grid-cols-3 gap-3 mb-4">
+      <div class="metric-card glass rounded-2xl p-3 text-center">
+        <p class="text-xs text-slate-500 mb-1">Total Terkumpul</p>
+        <p id="metricTotal" class="text-base font-bold gradient-text leading-tight">Rp 0</p>
+      </div>
+      <div class="metric-card glass rounded-2xl p-3 text-center">
+        <p class="text-xs text-slate-500 mb-1">Amplop</p>
+        <p id="metricCount" class="text-base font-bold text-brand-400 leading-tight">0</p>
+      </div>
+      <div class="metric-card glass rounded-2xl p-3 text-center">
+        <p class="text-xs text-slate-500 mb-1">Rata-rata</p>
+        <p id="metricAvg" class="text-base font-bold text-emerald-400 leading-tight">Rp 0</p>
+      </div>
+    </div>
+
+    <!-- Bar Chart -->
+    <div class="glass rounded-2xl p-4 mb-4">
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="text-sm font-semibold text-slate-300">📊 Amplop per Jam</h2>
+        <span class="text-xs text-slate-500">Hari ini</span>
+      </div>
+      <div class="chart-container" style="height:180px;">
+        <canvas id="barChart"></canvas>
+      </div>
+    </div>
+
+    <!-- Pie Chart -->
+    <div class="glass rounded-2xl p-4 mb-4">
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="text-sm font-semibold text-slate-300">🥧 Distribusi Nominal</h2>
+        <span class="text-xs text-slate-500">Semua data</span>
+      </div>
+      <div class="chart-container" style="height:200px;">
+        <canvas id="pieChart"></canvas>
+      </div>
+    </div>
+
+    <!-- Recent Activity -->
+    <div class="glass rounded-2xl p-4 mb-4">
+      <h2 class="text-sm font-semibold text-slate-300 mb-3">🕐 5 Amplop Terakhir</h2>
+      <div class="overflow-x-auto -mx-1">
+        <table>
+          <thead>
+            <tr>
+              <th class="text-left pb-2 px-1">Nama</th>
+              <th class="text-right pb-2 px-1">Nominal</th>
+              <th class="text-right pb-2 px-1">Waktu</th>
+            </tr>
+          </thead>
+          <tbody id="recentTable">
+            <tr>
+              <td colspan="3" class="text-center text-slate-600 py-6 text-sm">Belum ada data amplop</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Export Button -->
+    <button id="exportBtn" class="w-full py-3.5 rounded-xl text-white font-semibold text-sm mb-2">
+      📤 Kirim Laporan ke Email
+    </button>
+    <p class="text-center text-xs text-slate-600 mb-4">
+      Laporan Excel akan dikirim ke email akun Google Anda
+    </p>
+
+  </section>
+
+</main>
+
+<!-- ══════════════════════ BOTTOM NAV ══════════════════════ -->
+<nav id="bottomNav">
+  <div class="max-w-lg mx-auto flex">
+    <button class="nav-btn active flex-1 flex flex-col items-center py-3 gap-0.5" data-tab="input">
+      <svg class="nav-icon w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"/>
+        <path stroke-linecap="round" stroke-linejoin="round" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z"/>
+      </svg>
+      <span class="nav-label text-[11px]">Input</span>
+    </button>
+    <button class="nav-btn flex-1 flex flex-col items-center py-3 gap-0.5" data-tab="dashboard">
+      <svg class="nav-icon w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/>
+      </svg>
+      <span class="nav-label text-[11px]">Dashboard</span>
+    </button>
+  </div>
+</nav>
+
+<!-- ══════════════════════ SCRIPT ══════════════════════ -->
+<script>
+// ═══════════════════════════════════════════════════════════
+//  ⚠️  GANTI INI DENGAN URL WEB APP GOOGLE APPS SCRIPT KAMU
+// ═══════════════════════════════════════════════════════════
+var GAS_URL = 'https://script.google.com/macros/s/AKfycbxH5RhH6CPogJ0_DBUQj9EncnBKOW7CuIigT9y3jmQZ5CEv_aPUqHSIFbfAeJUzpbZS/exec';
+// Contoh: 'https://script.google.com/macros/s/AKfycb.../exec'
+
+// ── API Helpers ────────────────────────────────────────────
+/** GET request → untuk getAllData */
+function gasGet(action) {
+  return fetch(GAS_URL + '?action=' + encodeURIComponent(action), {
+    redirect: 'follow'
+  }).then(function(r) { return r.json(); });
+}
+
+/** POST request (form-encoded, no CORS preflight) → untuk write actions */
+function gasPost(action, data) {
+  var params = new URLSearchParams();
+  params.append('action', action);
+  if (data) {
+    Object.keys(data).forEach(function(k) {
+      params.append(k, data[k]);
+    });
+  }
+  return fetch(GAS_URL, {
+    method  : 'POST',
+    body    : params,
+    redirect: 'follow'
+  }).then(function(r) { return r.json(); });
+}
+
+// ── State ─────────────────────────────────────────────────
+var state = {
+  cameraStream   : null,
+  facingMode     : 'environment',
+  barChart       : null,
+  pieChart       : null,
+  allData        : [],
+  aiDetectedName : ''
+};
+
+// ── Helpers ───────────────────────────────────────────────
+function fmt(n) {
+  if (n >= 1000000) return 'Rp ' + (n / 1000000).toFixed(1).replace(/\.0$/, '') + 'jt';
+  if (n >= 1000)    return 'Rp ' + Math.round(n / 1000) + 'k';
+  return 'Rp ' + n;
+}
+
+function fmtFull(n) {
+  return 'Rp ' + Number(n).toLocaleString('id-ID');
+}
+
+function showToast(msg, isError) {
+  var t = document.getElementById('toast');
+  t.textContent = msg;
+  t.className   = 'show' + (isError ? ' error' : '');
+  setTimeout(function() { t.className = ''; }, 3200);
+}
+
+function showLoading(visible) {
+  document.getElementById('loadingOverlay').classList.toggle('visible', visible);
+}
+
+// ── Tab Navigation ────────────────────────────────────────
+document.querySelectorAll('.nav-btn').forEach(function(btn) {
+  btn.addEventListener('click', function() {
+    var tab = btn.dataset.tab;
+    document.querySelectorAll('.nav-btn').forEach(function(b) { b.classList.remove('active'); });
+    btn.classList.add('active');
+    document.querySelectorAll('.tab-panel').forEach(function(p) { p.classList.remove('active'); });
+    document.getElementById('tab-' + tab).classList.add('active');
+    if (tab === 'dashboard') refreshDashboard();
+  });
+});
+
+// ── Camera ────────────────────────────────────────────────
+function startCamera() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    showToast('Browser tidak mendukung akses kamera', true);
+    return;
+  }
+
+  function applyStream(stream) {
+    state.cameraStream = stream;
+    var feed = document.getElementById('cameraFeed');
+    feed.srcObject = stream;
+    feed.className = state.facingMode === 'environment' ? 'environment' : '';
+    document.getElementById('cameraPlaceholder').style.display = 'none';
+  }
+
+  navigator.mediaDevices.getUserMedia({
+    video: { facingMode: state.facingMode, width: { ideal: 1280 }, height: { ideal: 960 } }
+  })
+  .then(applyStream)
+  .catch(function() {
+    navigator.mediaDevices.getUserMedia({ video: true })
+      .then(applyStream)
+      .catch(function(err) { showToast('Gagal akses kamera: ' + err.message, true); });
+  });
+}
+
+function stopCamera() {
+  if (state.cameraStream) {
+    state.cameraStream.getTracks().forEach(function(t) { t.stop(); });
+    state.cameraStream = null;
+    var feed = document.getElementById('cameraFeed');
+    feed.srcObject = null;
+    document.getElementById('cameraPlaceholder').style.display = 'flex';
+  }
+}
+
+document.getElementById('startCameraBtn').addEventListener('click', startCamera);
+document.getElementById('stopCameraBtn').addEventListener('click', stopCamera);
+document.getElementById('flipCameraBtn').addEventListener('click', function() {
+  state.facingMode = state.facingMode === 'environment' ? 'user' : 'environment';
+  stopCamera();
+  startCamera();
+});
+
+// ── Capture & OCR ─────────────────────────────────────────
+document.getElementById('captureBtn').addEventListener('click', function() {
+  var feed = document.getElementById('cameraFeed');
+  if (!state.cameraStream || !feed.videoWidth) {
+    showToast('Aktifkan kamera terlebih dahulu', true);
+    return;
+  }
+
+  var canvas = document.getElementById('snapshotCanvas');
+  canvas.width  = feed.videoWidth;
+  canvas.height = feed.videoHeight;
+  var ctx = canvas.getContext('2d');
+  if (state.facingMode === 'user') { ctx.translate(canvas.width, 0); ctx.scale(-1, 1); }
+  ctx.drawImage(feed, 0, 0);
+
+  var base64 = canvas.toDataURL('image/jpeg', 0.85).split(',')[1];
+  showLoading(true);
+
+  gasPost('processImage', { base64: base64 })
+    .then(function(result) {
+      showLoading(false);
+      if (result && result.success) {
+        state.aiDetectedName = result.name;
+        document.getElementById('aiResultText').textContent = result.name;
+        document.getElementById('aiResultBanner').classList.remove('hidden');
+      } else {
+        showToast('AI gagal: ' + (result ? result.error : 'Unknown'), true);
+      }
+    })
+    .catch(function(err) {
+      showLoading(false);
+      showToast('Error: ' + err.message, true);
+    });
+});
+
+document.getElementById('applyAiResult').addEventListener('click', function() {
+  document.getElementById('inputNama').value = state.aiDetectedName;
+  document.getElementById('aiResultBanner').classList.add('hidden');
+  document.getElementById('inputNama').focus();
+});
+
+// ── Shortcut Buttons ──────────────────────────────────────
+document.querySelectorAll('.shortcut-btn').forEach(function(btn) {
+  btn.addEventListener('click', function() {
+    document.querySelectorAll('.shortcut-btn').forEach(function(b) { b.classList.remove('selected'); });
+    btn.classList.add('selected');
+    document.getElementById('inputNominal').value = btn.dataset.value;
+  });
+});
+
+// ── Save Data ─────────────────────────────────────────────
+document.getElementById('saveBtn').addEventListener('click', function() {
+  var nama    = document.getElementById('inputNama').value.trim();
+  var nominal = parseInt(document.getElementById('inputNominal').value, 10);
+
+  if (!nama)                    { showToast('Nama tidak boleh kosong', true); return; }
+  if (!nominal || nominal <= 0) { showToast('Nominal harus lebih dari 0', true); return; }
+
+  var btn  = document.getElementById('saveBtn');
+  var orig = document.getElementById('saveBtnText').textContent;
+  document.getElementById('saveBtnText').textContent = '⏳ Menyimpan…';
+  btn.disabled = true;
+
+  gasPost('simpanData', { nama: nama, nominal: nominal })
+    .then(function(result) {
+      btn.disabled = false;
+      document.getElementById('saveBtnText').textContent = orig;
+      if (result && result.success) {
+        showToast('✓ Amplop berhasil disimpan!');
+        state.allData.push({ timestamp: new Date().toISOString(), nama: nama, nominal: nominal });
+        document.getElementById('inputNama').value    = '';
+        document.getElementById('inputNominal').value = '';
+        document.querySelectorAll('.shortcut-btn').forEach(function(b) { b.classList.remove('selected'); });
+        document.getElementById('aiResultBanner').classList.add('hidden');
+        updateMetricCards();
+      } else {
+        showToast('Gagal menyimpan: ' + (result ? result.error : 'Unknown'), true);
+      }
+    })
+    .catch(function(err) {
+      btn.disabled = false;
+      document.getElementById('saveBtnText').textContent = orig;
+      showToast('Error: ' + err.message, true);
+    });
+});
+
+// ── Dashboard ─────────────────────────────────────────────
+function refreshDashboard() {
+  gasGet('getAllData')
+    .then(function(rows) {
+      state.allData = Array.isArray(rows) ? rows : [];
+      updateMetricCards();
+      buildBarChart();
+      buildPieChart();
+      buildRecentTable();
+    })
+    .catch(function(err) { showToast('Gagal muat data: ' + err.message, true); });
+}
+
+function updateMetricCards() {
+  var data  = state.allData;
+  var total = data.reduce(function(s, r) { return s + r.nominal; }, 0);
+  var count = data.length;
+  var avg   = count > 0 ? Math.round(total / count) : 0;
+  document.getElementById('metricTotal').textContent = fmt(total);
+  document.getElementById('metricCount').textContent = count;
+  document.getElementById('metricAvg').textContent   = fmt(avg);
+}
+
+function buildBarChart() {
+  var hourCounts = new Array(24).fill(0);
+  state.allData.forEach(function(row) {
+    var ts = new Date(row.timestamp);
+    if (!isNaN(ts)) hourCounts[ts.getHours()]++;
+  });
+  var labels = hourCounts.map(function(_, i) { return i.toString().padStart(2, '0') + ':00'; });
+  var activeHours = hourCounts.reduce(function(arr, v, i) { if (v > 0) arr.push(i); return arr; }, []);
+  var minH = activeHours.length ? Math.max(0, activeHours[0] - 1) : 8;
+  var maxH = activeHours.length ? Math.min(23, activeHours[activeHours.length - 1] + 1) : 18;
+
+  var ctx = document.getElementById('barChart').getContext('2d');
+  if (state.barChart) state.barChart.destroy();
+  state.barChart = new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels  : labels.slice(minH, maxH + 1),
+      datasets: [{
+        label: 'Amplop', data: hourCounts.slice(minH, maxH + 1),
+        backgroundColor: 'rgba(99,102,241,0.65)', borderColor: '#6366f1',
+        borderWidth: 1.5, borderRadius: 6, hoverBackgroundColor: 'rgba(139,92,246,0.85)'
+      }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { display: false }, tooltip: { callbacks: { label: function(c) { return ' ' + c.parsed.y + ' amplop'; } } } },
+      scales: {
+        x: { grid: { color: 'rgba(255,255,255,0.05)' }, ticks: { color: '#64748b', font: { size: 10 } } },
+        y: { beginAtZero: true, ticks: { color: '#64748b', stepSize: 1, font: { size: 10 } }, grid: { color: 'rgba(255,255,255,0.05)' } }
+      }
+    }
+  });
+}
+
+function buildPieChart() {
+  var buckets = {};
+  state.allData.forEach(function(row) {
+    var key = fmtFull(row.nominal);
+    buckets[key] = (buckets[key] || 0) + 1;
+  });
+  var labels  = Object.keys(buckets);
+  var counts  = Object.values(buckets);
+  var palette = ['#6366f1','#8b5cf6','#ec4899','#06b6d4','#10b981','#f59e0b','#ef4444','#84cc16'];
+
+  var ctx = document.getElementById('pieChart').getContext('2d');
+  if (state.pieChart) state.pieChart.destroy();
+
+  if (labels.length === 0) {
+    ctx.clearRect(0, 0, 400, 200);
+    ctx.fillStyle = '#64748b'; ctx.font = '14px Inter, sans-serif';
+    ctx.textAlign = 'center'; ctx.fillText('Belum ada data', 200, 100);
+    return;
+  }
+
+  state.pieChart = new Chart(ctx, {
+    type: 'doughnut',
+    data: {
+      labels: labels,
+      datasets: [{ data: counts, backgroundColor: palette.slice(0, labels.length), borderColor: '#0f172a', borderWidth: 3, hoverOffset: 6 }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false, cutout: '62%',
+      plugins: {
+        legend: { position: 'right', labels: { color: '#94a3b8', font: { size: 11 }, boxWidth: 12, padding: 10 } },
+        tooltip: { callbacks: { label: function(c) {
+          var pct = Math.round(c.parsed / counts.reduce(function(a,b){return a+b;},0) * 100);
+          return ' ' + c.label + ' — ' + c.parsed + ' (' + pct + '%)';
+        } } }
+      }
+    }
+  });
+}
+
+function buildRecentTable() {
+  var tbody = document.getElementById('recentTable');
+  var last5 = state.allData.slice(-5).reverse();
+  if (last5.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="3" class="text-center text-slate-600 py-6 text-sm">Belum ada data amplop</td></tr>';
+    return;
+  }
+  tbody.innerHTML = last5.map(function(row) {
+    var ts   = new Date(row.timestamp);
+    var time = isNaN(ts) ? row.timestamp : ts.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+    return '<tr class="border-t border-slate-800/60">' +
+      '<td class="py-2.5 px-1 text-slate-200 font-medium">' + escHtml(row.nama) + '</td>' +
+      '<td class="py-2.5 px-1 text-right text-emerald-400 font-semibold">' + fmt(row.nominal) + '</td>' +
+      '<td class="py-2.5 px-1 text-right text-slate-500">' + time + '</td></tr>';
+  }).join('');
+}
+
+function escHtml(str) {
+  return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+// ── Export ────────────────────────────────────────────────
+document.getElementById('exportBtn').addEventListener('click', function() {
+  var btn = document.getElementById('exportBtn');
+  btn.disabled    = true;
+  btn.textContent = '⏳ Mengirim…';
+  gasPost('exportToEmail', {})
+    .then(function(result) {
+      btn.disabled    = false;
+      btn.textContent = '📤 Kirim Laporan ke Email';
+      if (result && result.success) {
+        showToast('📧 ' + (result.message || 'Laporan terkirim!'));
+      } else {
+        showToast('Gagal: ' + (result ? result.error : 'Unknown'), true);
+      }
+    })
+    .catch(function(err) {
+      btn.disabled    = false;
+      btn.textContent = '📤 Kirim Laporan ke Email';
+      showToast('Error: ' + err.message, true);
+    });
+});
+
+// ── Init ──────────────────────────────────────────────────
+(function init() {
+  gasGet('getAllData')
+    .then(function(rows) {
+      state.allData = Array.isArray(rows) ? rows : [];
+      updateMetricCards();
+    })
+    .catch(function() { /* silent fail on init */ });
+})();
+</script>
+</body>
+</html>
